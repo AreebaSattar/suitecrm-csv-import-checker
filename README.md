@@ -1,0 +1,42 @@
+# SuiteCRM CSV Import Checker
+
+Version 0.1.0 is a Python command-line tool for checking a CSV before a SuiteCRM import. It reports missing required headers, empty required fields, and obvious email format errors. It runs locally and reads the input CSV without changing it.
+
+## Quick start
+
+Use Python 3.9 or newer. The checker uses the standard library and runs from the repository folder. On Windows, use `py` in place of `python` if needed.
+
+```sh
+python check_csv.py samples/contacts-valid.csv
+python check_csv.py samples/contacts-invalid.csv
+```
+
+The valid sample prints `Checked 2 record(s). 0 invalid.` and exits with code `0`. The invalid sample prints the following and exits with code `1`.
+
+```text
+Line 3: required field is blank: last_name
+Line 4: invalid email format: email1
+Checked 3 record(s). 2 invalid.
+```
+
+Both sample files use fictional contacts.
+
+## Check your own CSV
+
+The example defaults require a `last_name` column and check `email1` when it exists. An empty email is allowed unless you also require that column. Match the options to the headers in your CSV and the required fields configured in your SuiteCRM module. Each `--required` adds to your custom list, which replaces the default.
+
+```sh
+python check_csv.py contacts.csv --required "Last Name" --required "Email Address" --email-column "Email Address"
+python check_csv.py cases.csv --required subject --required status
+python check_csv.py contacts-eu.csv --delimiter ";"
+```
+
+Headers are case-sensitive. The checker trims surrounding spaces from header names and ignores surrounding spaces when checking values. It accepts UTF-8 with or without a BOM, quoted fields (including multiline values), and comma or semicolon separators. It skips empty physical lines and reports the starting line of each invalid record, counting the header as line 1. Rows with a different number of fields than the header are rejected. Email validation is a basic format check.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | All records passed |
+| `1` | Header or data validation failed, or there were no data records |
+| `2` | Invalid arguments, unreadable file, invalid UTF-8, or a CSV parsing error |
+
+The checker works offline using the column rules you pass in. Run SuiteCRM's import checks as well for instance-specific rules such as field mapping, dropdown values, duplicates, and custom validation.
