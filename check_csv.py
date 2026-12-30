@@ -5,13 +5,17 @@ import csv
 from pathlib import Path
 import re
 import sys
+from typing import Optional
 
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
+DEFAULT_EMAIL_COLUMN = "email1"
 EMAIL_PATTERN = re.compile(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+")
 
 
-def check_csv(path: Path, required: list[str], email_column: str, delimiter: str) -> int:
+def check_csv(
+    path: Path, required: list[str], email_column: Optional[str], delimiter: str
+) -> int:
     with path.open(encoding="utf-8-sig", newline="") as source:
         rows = csv.reader(source, delimiter=delimiter, strict=True)
         header = [name.strip() for name in next(rows, [])]
@@ -27,8 +31,13 @@ def check_csv(path: Path, required: list[str], email_column: str, delimiter: str
             print(f"Header: missing required columns: {', '.join(missing)}", file=sys.stderr)
             return 1
 
+        if email_column is not None and email_column not in header:
+            print(f"Header: missing configured email column: {email_column}", file=sys.stderr)
+            return 1
+
         required_positions = [(name, header.index(name)) for name in required]
-        email_position = header.index(email_column) if email_column in header else None
+        email_header = email_column if email_column is not None else DEFAULT_EMAIL_COLUMN
+        email_position = header.index(email_header) if email_header in header else None
         records = 0
         invalid = 0
 
@@ -52,7 +61,7 @@ def check_csv(path: Path, required: list[str], email_column: str, delimiter: str
                 if email_position is not None:
                     email = values[email_position].strip()
                     if email and not EMAIL_PATTERN.fullmatch(email):
-                        problems.append(f"invalid email format: {email_column}")
+                        problems.append(f"invalid email format: {email_header}")
 
             if problems:
                 invalid += 1
@@ -83,8 +92,9 @@ def main() -> int:
         help="required column, repeat as needed. Replaces the default: last_name",
     )
     parser.add_argument(
-        "--email-column", type=nonempty_column, default="email1", metavar="COLUMN",
-        help="check nonblank email values in this column if present (default: email1)",
+        "--email-column", type=nonempty_column, metavar="COLUMN",
+        help=f"check nonblank email values in this column and require its header "
+        f"(if omitted, check {DEFAULT_EMAIL_COLUMN} only when present)",
     )
     parser.add_argument(
         "--delimiter", choices=[",", ";"], default=",", help="CSV separator (default: comma)",

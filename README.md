@@ -1,6 +1,6 @@
 # SuiteCRM CSV Import Checker
 
-Version 0.1.0 is a Python command-line tool for checking a CSV before a SuiteCRM import. It reports missing required headers, empty required fields, and obvious email format errors. It runs locally and reads the input CSV without changing it.
+Version 0.1.1 is a Python command-line tool for checking a CSV before a SuiteCRM import. It reports missing required headers, empty required fields, and obvious email format errors. It runs locally and reads the input CSV without changing it.
 
 ## Quick start
 
@@ -23,7 +23,7 @@ Both sample files use fictional contacts.
 
 ## Check your own CSV
 
-The example defaults require a `last_name` column and check `email1` when it exists. An empty email is allowed unless you also require that column. Match the options to the headers in your CSV and the required fields configured in your SuiteCRM module. Each `--required` adds to your custom list, which replaces the default.
+The defaults require a `last_name` column and check `email1` when it exists. If you pass `--email-column`, the checker reports a header error and exits with code `1` when that named column is missing. Blank email values are allowed unless you also require the column with `--required`. Match the options to the headers in your CSV and the required fields configured in your SuiteCRM module. Each `--required` adds to your custom list, which replaces the default.
 
 ```sh
 python check_csv.py contacts.csv --required "Last Name" --required "Email Address" --email-column "Email Address"
@@ -40,3 +40,11 @@ Headers are case-sensitive. The checker trims surrounding spaces from header nam
 | `2` | Invalid arguments, unreadable file, invalid UTF-8, or a CSV parsing error |
 
 The checker works offline using the column rules you pass in. Run SuiteCRM's import checks as well for instance-specific rules such as field mapping, dropdown values, duplicates, and custom validation.
+
+## Run the tests
+
+Run the CLI tests from the repository folder. They use the included samples and temporary CSVs.
+
+```sh
+python -m unittest -v
+```
