@@ -226,6 +226,69 @@ class CsvCheckerTests(unittest.TestCase):
             self.assertIn("the report path must differ from the import profile", result.stderr)
             self.assertEqual(profile.read_bytes(), original)
 
+    def test_duplicate_emails_are_ignored_without_the_flag(self):
+        result = self.check_text("last_name,email1\nKhan,a@example.com\nAli,a@example.com\n")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("Checked 2 record(s). 0 invalid.", result.stdout)
+
+    def test_later_duplicates_reference_the_first_line_ignoring_case_and_spaces(self):
+        result = self.check_text(
+            "last_name,email1\nKhan, A@Example.com \nAli,b@example.com\n"
+            "Malik,a@example.com\nHassan,A@EXAMPLE.COM\n",
+            "--check-duplicate-emails",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.splitlines(), [
+            "Line 4: duplicate email (first seen on line 2): email1",
+            "Line 5: duplicate email (first seen on line 2): email1",
+            "Checked 4 record(s). 2 invalid.",
+        ])
+
+    def test_duplicate_check_skips_blank_emails_and_preserves_format_errors(self):
+        result = self.check_text(
+            "last_name,email1\nKhan,\nAli, \nMalik,not-an-email\nHassan,not-an-email\n",
+            "--check-duplicate-emails",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.splitlines(), [
+            "Line 4: invalid email format: email1",
+            "Line 5: invalid email format: email1",
+            "Checked 4 record(s). 2 invalid.",
+        ])
+
+    def test_duplicate_check_passes_when_emails_are_distinct(self):
+        result = self.check_text(
+            "last_name,email1\nKhan,a@example.com\nAli,b@example.com\n",
+            "--check-duplicate-emails",
+        )
+        self.assertEqual(result.returncode, 0)
+
+    def test_duplicate_check_requires_default_email_header(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "errors.csv"
+            result = self.check_text("last_name\nKhan\n", "--check-duplicate-emails",
+                                     "--report", str(report))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Header: missing configured email column: email1", result.stderr)
+            self.assertEqual(self.read_report(report)[1:], [
+                ["1", "email1", "missing configured email column"],
+            ])
+
+    def test_duplicate_report_uses_profile_column_and_physical_line_numbers(self):
+        contents = ('last_name,Primary Email,notes\nKhan,a@example.com,"first\nsecond"\n'
+                    'Ali,A@EXAMPLE.COM,next\n')
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "custom.json"
+            profile.write_text('{"email_column": "Primary Email"}', encoding="utf-8")
+            report = Path(directory) / "errors.csv"
+            result = self.check_text(contents, "--profile", str(profile),
+                                     "--check-duplicate-emails", "--report", str(report))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Line 4: duplicate email (first seen on line 2): Primary Email", result.stderr)
+            self.assertEqual(self.read_report(report)[1:], [
+                ["4", "Primary Email", "duplicate email (first seen on line 2)"],
+            ])
+
 
 if __name__ == "__main__":
     unittest.main()

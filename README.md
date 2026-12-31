@@ -1,6 +1,6 @@
 # SuiteCRM CSV Import Checker
 
-Version 0.3.0 is a Python command-line tool for checking a CSV before a SuiteCRM import. It reports missing required headers, empty required fields, and obvious email format errors. It runs locally and reads the input CSV without changing it.
+Version 0.4.0 is a Python command-line tool for checking a CSV before a SuiteCRM import. It reports missing required headers, empty required fields, and obvious email format errors, and can optionally flag repeated emails. It runs locally and reads the input CSV without changing it.
 
 ## Quick start
 
@@ -66,6 +66,18 @@ Profiles are UTF-8 JSON objects with these optional keys:
 | `delimiter` | `","` or `";"` |
 
 The CLI flags `--required`, `--email-column`, and `--delimiter` override the matching profile setting. If you supply any `--required` flags, they replace the full list from the profile. Unset options use the built-in defaults. `--report` can be used with any profile and must point to a different file.
+
+## Check for duplicate emails
+
+Use `--check-duplicate-emails` to flag repeated addresses within the input CSV.
+
+```sh
+python check_csv.py contacts.csv --profile contacts.profile.json --check-duplicate-emails --report errors.csv
+```
+
+The checker compares valid email values without regard to case or surrounding spaces. It flags each later occurrence, gives the starting line of the first occurrence, and exits with code `1`. Blank emails and malformed emails are excluded from duplicate matching. Other validation rules still apply.
+
+The check uses `--email-column`, the profile's `email_column`, or `email1` by default. The selected header must be present when duplicate checking is enabled. The check only compares rows in the supplied CSV. SuiteCRM handles matches against existing CRM records separately.
 
 ## Export errors to CSV
 

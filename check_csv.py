@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from typing import Callable, Optional, TypedDict
 
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 DEFAULT_EMAIL_COLUMN = "email1"
 DELIMITERS = (",", ";")
 EMAIL_PATTERN = re.compile(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+")
@@ -64,6 +64,8 @@ def check_csv(
     email_column: Optional[str],
     delimiter: str,
     report_issue: Optional[ReportIssue] = None,
+    *,
+    check_duplicate_emails: bool = False,
 ) -> int:
     with path.open(encoding="utf-8-sig", newline="") as source:
         rows = csv.reader(source, delimiter=delimiter, strict=True)
@@ -87,15 +89,16 @@ def check_csv(
                     report_issue(1, name, "missing required column")
             return 1
 
-        if email_column is not None and email_column not in header:
-            print(f"Header: missing configured email column: {email_column}", file=sys.stderr)
+        email_header = email_column if email_column is not None else DEFAULT_EMAIL_COLUMN
+        if (email_column is not None or check_duplicate_emails) and email_header not in header:
+            print(f"Header: missing configured email column: {email_header}", file=sys.stderr)
             if report_issue is not None:
-                report_issue(1, email_column, "missing configured email column")
+                report_issue(1, email_header, "missing configured email column")
             return 1
 
         required_positions = [(name, header.index(name)) for name in required]
-        email_header = email_column if email_column is not None else DEFAULT_EMAIL_COLUMN
         email_position = header.index(email_header) if email_header in header else None
+        first_email_lines: dict[str, int] = {}
         records = 0
         invalid = 0
 
@@ -120,6 +123,11 @@ def check_csv(
                     email = values[email_position].strip()
                     if email and not EMAIL_PATTERN.fullmatch(email):
                         problems.append((email_header, "invalid email format"))
+                    elif email and check_duplicate_emails:
+                        first_line = first_email_lines.setdefault(email.casefold(), line)
+                        if first_line != line:
+                            issue = f"duplicate email (first seen on line {first_line})"
+                            problems.append((email_header, issue))
 
             if problems:
                 invalid += 1
@@ -139,9 +147,14 @@ def check_csv(
     return 1 if invalid else 0
 
 
-def run_check(path, required, email_column, delimiter, report_issue=None) -> int:
+def run_check(
+    path, required, email_column, delimiter, report_issue=None, *, check_duplicate_emails=False
+) -> int:
     try:
-        return check_csv(path, required, email_column, delimiter, report_issue)
+        return check_csv(
+            path, required, email_column, delimiter, report_issue,
+            check_duplicate_emails=check_duplicate_emails,
+        )
     except (OSError, UnicodeError, csv.Error) as error:
         print(f"Could not read CSV: {error}", file=sys.stderr)
         return 2
@@ -153,7 +166,9 @@ def same_file(first: Path, second: Path) -> bool:
     )
 
 
-def check_with_report(path, required, email_column, delimiter, report_path: Path) -> int:
+def check_with_report(
+    path, required, email_column, delimiter, report_path: Path, *, check_duplicate_emails=False
+) -> int:
     if same_file(report_path, path):
         raise ReportError("the report path must differ from the input CSV")
 
@@ -170,7 +185,10 @@ def check_with_report(path, required, email_column, delimiter, report_path: Path
                 except (OSError, UnicodeError, csv.Error) as error:
                     raise ReportError(str(error)) from error
 
-            result = run_check(path, required, email_column, delimiter, report_issue)
+            result = run_check(
+                path, required, email_column, delimiter, report_issue,
+                check_duplicate_emails=check_duplicate_emails,
+            )
         if result in (0, 1):
             temporary.replace(report_path)
     return result
@@ -200,6 +218,10 @@ def main() -> int:
     parser.add_argument(
         "--delimiter", choices=DELIMITERS, help="CSV separator (default without a profile: comma)",
     )
+    parser.add_argument(
+        "--check-duplicate-emails", action="store_true",
+        help=f"flag repeated email addresses within this CSV (default column: {DEFAULT_EMAIL_COLUMN})",
+    )
     parser.add_argument("--report", type=Path, help="write a CSV validation report to this path")
     args = parser.parse_args()
     try:
@@ -213,12 +235,18 @@ def main() -> int:
     delimiter = args.delimiter or profile.get("delimiter", ",")
 
     if args.report is None:
-        return run_check(args.csv_file, required, email_column, delimiter)
+        return run_check(
+            args.csv_file, required, email_column, delimiter,
+            check_duplicate_emails=args.check_duplicate_emails,
+        )
 
     try:
         if args.profile is not None and same_file(args.report, args.profile):
             raise ReportError("the report path must differ from the import profile")
-        return check_with_report(args.csv_file, required, email_column, delimiter, args.report)
+        return check_with_report(
+            args.csv_file, required, email_column, delimiter, args.report,
+            check_duplicate_emails=args.check_duplicate_emails,
+        )
     except (ReportError, OSError, UnicodeError, csv.Error, RuntimeError) as error:
         print(f"Could not write CSV report: {error}", file=sys.stderr)
         return 2
