@@ -1,6 +1,6 @@
 # SuiteCRM CSV Import Checker
 
-Version 0.2.0 is a Python command-line tool for checking a CSV before a SuiteCRM import. It reports missing required headers, empty required fields, and obvious email format errors. It runs locally and reads the input CSV without changing it.
+Version 0.3.0 is a Python command-line tool for checking a CSV before a SuiteCRM import. It reports missing required headers, empty required fields, and obvious email format errors. It runs locally and reads the input CSV without changing it.
 
 ## Quick start
 
@@ -37,9 +37,35 @@ Headers are case-sensitive. The checker trims surrounding spaces from header nam
 | --- | --- |
 | `0` | All records passed |
 | `1` | Header or data validation failed, or there were no data records |
-| `2` | Invalid arguments, unreadable input, invalid UTF-8, a CSV parsing error, or a report write error |
+| `2` | Invalid arguments or profile, unreadable input, invalid UTF-8, a CSV parsing error, or a report write error |
 
 The checker works offline using the column rules you pass in. Run SuiteCRM's import checks as well for instance-specific rules such as field mapping, dropdown values, duplicates, and custom validation.
+
+## Reuse import settings with a profile
+
+Use `--profile` to load the same settings for each import. Copy an example and edit the column names to match your CSV headers and SuiteCRM configuration.
+
+```sh
+python check_csv.py samples/contacts-valid.csv --profile contacts.profile.json
+python check_csv.py cases.csv --profile cases.profile.json --report errors.csv
+```
+
+The Contacts example requires `last_name` and expects an `email1` column. Blank email values are allowed. The Cases example expects `name` and `status`. Save this as `cases.csv` to try it:
+
+```csv
+name,status
+Import question,New
+```
+
+Profiles are UTF-8 JSON objects with these optional keys:
+
+| Key | Value |
+| --- | --- |
+| `required` | Array of required header names. Use `[]` for no required columns. |
+| `email_column` | Header to check for email format. The named header must exist. |
+| `delimiter` | `","` or `";"` |
+
+The CLI flags `--required`, `--email-column`, and `--delimiter` override the matching profile setting. If you supply any `--required` flags, they replace the full list from the profile. Unset options use the built-in defaults. `--report` can be used with any profile and must point to a different file.
 
 ## Export errors to CSV
 

@@ -1,0 +1,4 @@
+{
+  "required": ["last_name"],
+  "email_column": "email1"
+}

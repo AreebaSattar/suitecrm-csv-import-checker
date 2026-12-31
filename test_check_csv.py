@@ -1,4 +1,5 @@
 import csv
+import json
 import subprocess
 import sys
 import tempfile
@@ -148,6 +149,82 @@ class CsvCheckerTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("Could not write CSV report:", result.stderr)
             self.assertFalse(report.exists())
+
+    def test_contacts_profile_checks_sample_and_requires_email_header(self):
+        profile = PROJECT_ROOT / "contacts.profile.json"
+        valid = self.run_checker(PROJECT_ROOT / "samples" / "contacts-valid.csv",
+                                 "--profile", str(profile))
+        missing = self.check_text("last_name\nKhan\n", "--profile", str(profile))
+        self.assertEqual(valid.returncode, 0)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("missing configured email column: email1", missing.stderr)
+
+    def test_cases_profile_checks_required_fields_and_exports_errors(self):
+        profile = PROJECT_ROOT / "cases.profile.json"
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "errors.csv"
+            valid = self.check_text("name,status\nImport question,New\n", "--profile", str(profile))
+            invalid = self.check_text("name,status\nImport question,\n", "--profile", str(profile),
+                                      "--report", str(report))
+            self.assertEqual(valid.returncode, 0)
+            self.assertEqual(invalid.returncode, 1)
+            self.assertEqual(self.read_report(report)[1:], [["2", "status", "required field is blank"]])
+
+    def test_cli_flags_override_each_profile_setting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "custom.json"
+            profile.write_text(json.dumps({"required": ["subject"], "email_column": "mail",
+                                           "delimiter": ";"}), encoding="utf-8")
+            base = self.check_text("subject;mail\nExample;person@example.com\n",
+                                   "--profile", str(profile))
+            override = self.check_text(
+                "name,status,email1\nExample,New,person@example.com\n", "--profile", str(profile),
+                "--required", "name", "--required", "status", "--email-column", "email1",
+                "--delimiter", ",",
+            )
+            self.assertEqual(base.returncode, 0)
+            self.assertEqual(override.returncode, 0)
+
+    def test_profile_accepts_an_empty_required_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "custom.json"
+            profile.write_text('{"required": []}', encoding="utf-8")
+            result = self.check_text("notes\nHello\n", "--profile", str(profile))
+            self.assertEqual(result.returncode, 0)
+
+    def test_invalid_profiles_return_configuration_error(self):
+        invalid_profiles = (
+            ('{"required":', "Expecting value"),
+            ('[]', "expected a JSON object"),
+            ('{"fields": []}', "unknown setting(s): fields"),
+            ('{"required": [" "]}', "'required' must be an array of nonblank column names"),
+            ('{"required": "name"}', "'required' must be an array of nonblank column names"),
+            ('{"email_column": 3}', "'email_column' must be a nonblank column name"),
+            ('{"delimiter": "|"}', "'delimiter' must be ',' or ';'"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "bad.json"
+            for contents, diagnostic in invalid_profiles:
+                with self.subTest(contents=contents):
+                    profile.write_text(contents, encoding="utf-8")
+                    result = self.check_text("last_name\nKhan\n", "--profile", str(profile))
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("Could not load import profile:", result.stderr)
+                    self.assertIn(diagnostic, result.stderr)
+            missing = self.check_text("last_name\nKhan\n", "--profile", str(profile.with_name("missing.json")))
+            self.assertEqual(missing.returncode, 2)
+            self.assertIn("Could not load import profile:", missing.stderr)
+
+    def test_report_cannot_overwrite_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "custom.json"
+            original = b'{"required": ["last_name"]}'
+            profile.write_bytes(original)
+            result = self.check_text("last_name\nKhan\n", "--profile", str(profile),
+                                     "--report", str(profile))
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("the report path must differ from the import profile", result.stderr)
+            self.assertEqual(profile.read_bytes(), original)
 
 
 if __name__ == "__main__":
