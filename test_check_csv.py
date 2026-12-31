@@ -1,3 +1,4 @@
+import csv
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,10 @@ class CsvCheckerTests(unittest.TestCase):
             csv_path = Path(directory) / "contacts.csv"
             csv_path.write_text(contents, encoding="utf-8")
             return self.run_checker(csv_path, *options)
+
+    def read_report(self, path):
+        with path.open(encoding="utf-8", newline="") as report:
+            return list(csv.reader(report))
 
     def test_valid_contacts_sample(self):
         result = self.run_checker(PROJECT_ROOT / "samples" / "contacts-valid.csv")
@@ -66,6 +71,83 @@ class CsvCheckerTests(unittest.TestCase):
         self.assertEqual(optional.returncode, 0)
         self.assertEqual(required.returncode, 1)
         self.assertIn("Line 2: required field is blank: Email Address", required.stderr)
+
+    def test_invalid_sample_exports_errors_and_preserves_terminal_output(self):
+        sample = PROJECT_ROOT / "samples" / "contacts-invalid.csv"
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "errors.csv"
+            original = self.run_checker(sample)
+            result = self.run_checker(sample, "--report", str(report))
+            self.assertEqual((result.returncode, result.stdout, result.stderr),
+                             (original.returncode, original.stdout, original.stderr))
+            self.assertEqual(self.read_report(report), [
+                ["line", "column", "issue"],
+                ["3", "last_name", "required field is blank"],
+                ["4", "email1", "invalid email format"],
+            ])
+
+    def test_valid_sample_replaces_report_with_headers_only(self):
+        sample = PROJECT_ROOT / "samples" / "contacts-valid.csv"
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "clean.csv"
+            report.write_text("old report", encoding="utf-8")
+            result = self.run_checker(sample, "--report", str(report))
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(self.read_report(report), [["line", "column", "issue"]])
+
+    def test_report_lists_each_error_and_handles_multiline_and_short_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sample = Path(directory) / "input.csv"
+            report = Path(directory) / "errors.csv"
+            sample.write_text('last_name,email1,notes\n,invalid,"first\nsecond"\nKhan\n',
+                              encoding="utf-8")
+            result = self.run_checker(sample, "--report", str(report))
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(self.read_report(report)[1:], [
+                ["2", "last_name", "required field is blank"],
+                ["2", "email1", "invalid email format"],
+                ["4", "", "expected 3 fields, found 1"],
+            ])
+
+    def test_report_lists_missing_required_headers_individually(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "errors.csv"
+            result = self.check_text("notes\nExample\n", "--required", "first_name",
+                                     "--required", "last_name", "--report", str(report))
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(self.read_report(report)[1:], [
+                ["1", "first_name", "missing required column"],
+                ["1", "last_name", "missing required column"],
+            ])
+
+    def test_report_is_opt_in_and_cannot_overwrite_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sample = Path(directory) / "input.csv"
+            original = b"last_name,email1\nKhan,invalid\n"
+            sample.write_bytes(original)
+            self.assertEqual(self.run_checker(sample).returncode, 1)
+            self.assertEqual(list(Path(directory).iterdir()), [sample])
+            result = self.run_checker(sample, "--report", str(sample))
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("the report path must differ from the input CSV", result.stderr)
+            self.assertEqual(sample.read_bytes(), original)
+
+    def test_malformed_csv_keeps_existing_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "errors.csv"
+            report.write_bytes(b"previous report")
+            result = self.check_text('last_name\n"unclosed\n', "--report", str(report))
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Could not read CSV:", result.stderr)
+            self.assertEqual(report.read_bytes(), b"previous report")
+
+    def test_unwritable_report_destination_returns_exit_two(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "missing" / "errors.csv"
+            result = self.check_text("last_name\nKhan\n", "--report", str(report))
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Could not write CSV report:", result.stderr)
+            self.assertFalse(report.exists())
 
 
 if __name__ == "__main__":

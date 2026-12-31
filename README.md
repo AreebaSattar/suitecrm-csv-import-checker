@@ -1,6 +1,6 @@
 # SuiteCRM CSV Import Checker
 
-Version 0.1.1 is a Python command-line tool for checking a CSV before a SuiteCRM import. It reports missing required headers, empty required fields, and obvious email format errors. It runs locally and reads the input CSV without changing it.
+Version 0.2.0 is a Python command-line tool for checking a CSV before a SuiteCRM import. It reports missing required headers, empty required fields, and obvious email format errors. It runs locally and reads the input CSV without changing it.
 
 ## Quick start
 
@@ -37,9 +37,27 @@ Headers are case-sensitive. The checker trims surrounding spaces from header nam
 | --- | --- |
 | `0` | All records passed |
 | `1` | Header or data validation failed, or there were no data records |
-| `2` | Invalid arguments, unreadable file, invalid UTF-8, or a CSV parsing error |
+| `2` | Invalid arguments, unreadable input, invalid UTF-8, a CSV parsing error, or a report write error |
 
 The checker works offline using the column rules you pass in. Run SuiteCRM's import checks as well for instance-specific rules such as field mapping, dropdown values, duplicates, and custom validation.
+
+## Export errors to CSV
+
+Use `--report` to save the validation results for filtering in Excel or another spreadsheet app.
+
+```sh
+python check_csv.py samples/contacts-invalid.csv --report errors.csv
+```
+
+```csv
+line,column,issue
+3,last_name,required field is blank
+4,email1,invalid email format
+```
+
+The report uses UTF-8, a comma delimiter, and one row per error. Header errors use line `1`. Row-wide errors leave `column` blank, and a file with a header but no records leaves both `line` and `column` blank. A passing CSV produces a header-only report.
+
+Validation prints the same terminal output and returns the same exit code with or without `--report`. A completed report replaces an existing file at the specified path. Choose a path different from your input CSV. Read, parse, or write failures leave any existing report intact.
 
 ## Run the tests
 
